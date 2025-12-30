@@ -1,0 +1,107 @@
+name: Terraform Plan
+
+on:
+  pull_request:
+    paths: ['terraform/**']
+    types: [opened, synchronize]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment (cmn, dev, stg, prd)'
+        required: true
+        default: 'dev'
+        type: choice
+        options: ['cmn', 'dev', 'stg', 'prd']
+
+jobs:
+  # PR時は全環境に対してPlanを実行
+  terraform-plan-all:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [cmn, dev, stg, prd]
+    concurrency:
+      group: terraform-plan-all-${{ matrix.environment }}
+      cancel-in-progress: true
+    env:
+      TF_VERSION: '1.12.1'
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Setup tfcmt
+        env:
+          TFCMT_VERSION: v4.14.0
+        run: |
+          wget "https://github.com/suzuki-shunsuke/tfcmt/releases/download/${TFCMT_VERSION}/tfcmt_linux_amd64.tar.gz" -O /tmp/tfcmt.tar.gz
+          tar xzf /tmp/tfcmt.tar.gz -C /tmp
+          mv /tmp/tfcmt /usr/local/bin/
+          tfcmt --version
+
+      - name: Terraform Init
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: terraform init
+
+      - name: Terraform Validate
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: terraform validate
+
+      - name: Terraform Format Check
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: terraform fmt -check
+
+      - name: Post Plan Comment with tfcmt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: terraform/environments/${{ matrix.environment }}
+        run: |
+          tfcmt -var target:${{ matrix.environment }} plan -- terraform plan -no-color -input=false
+        continue-on-error: true
+
+  # 手動実行時は指定環境のみPlanを実行
+  terraform-plan-single:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: terraform-plan-single-${{ github.event.inputs.environment }}
+      cancel-in-progress: false
+    env:
+      TF_VERSION: '1.12.1'
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: terraform/environments/${{ github.event.inputs.environment }}
+        run: terraform init
+
+      - name: Terraform Validate
+        working-directory: terraform/environments/${{ github.event.inputs.environment }}
+        run: terraform validate
+
+      - name: Terraform Format Check
+        working-directory: terraform/environments/${{ github.event.inputs.environment }}
+        run: terraform fmt -check
+
+      - name: Terraform Plan
+        working-directory: terraform/environments/${{ github.event.inputs.environment }}
+        run: terraform plan -detailed-exitcode
+        continue-on-error: false
+

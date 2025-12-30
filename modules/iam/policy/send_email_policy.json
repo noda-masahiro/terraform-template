@@ -1,0 +1,18 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Action": [
+                "ses:SendEmail",
+                "ses:SendRawEmail"
+            ],
+            "Effect": "Allow",
+            "Resource": [
+                "arn:aws:ses:ap-northeast-1:112233456789:identity/sample-project.jp",
+                "arn:aws:ses:ap-northeast-1:112233456789:identity/sample-project.co.jp",
+                "arn:aws:ses:ap-northeast-1:112233456789:configuration-set/my-first-configuration-set"
+            ],
+            "Sid": "20190629sessendmail"
+        }
+    ]
+}
